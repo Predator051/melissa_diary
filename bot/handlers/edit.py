@@ -1,7 +1,7 @@
 """Виправлення й видалення записів."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, time as dtime, timedelta
 
 from aiogram import F, Router
 from aiogram.filters import Command
@@ -12,26 +12,32 @@ from aiogram.types import CallbackQuery, Message
 from .. import db, keyboards, models
 from ..services.notify import push_day
 from ..services.report import format_day
-from ..services.timeparse import TimeError, human_date, parse_time
+from ..services.timeparse import TimeError, human_date, now, parse_time
 
 router = Router(name="edit")
-
-LIST_LIMIT = 12
 
 
 class EditEvent(StatesGroup):
     waiting_time = State()
 
 
-def _list_text(count: int) -> str:
-    if not count:
-        return "Записів ще немає — нема чого виправляти."
-    return f"✏️ <b>Останні записи</b> ({count})\nОбери, який виправити:"
+def _day_list(day: date):
+    """Текст і клавіатура зі всіма записами за день."""
+    start = datetime.combine(day, dtime(0, 0))
+    events = db.events_between(start, start + timedelta(days=1))
+    title = f"✏️ <b>{human_date(day)}</b>"
+    if events:
+        text = f"{title} — записів: {len(events)}\nОбери, який виправити:"
+    else:
+        text = f"{title}\nЗаписів за цей день немає."
+    return text, keyboards.events_menu(events, day, now().date())
 
 
-async def _show_list(target: Message) -> None:
-    events = db.recent_events(LIST_LIMIT)
-    await target.answer(_list_text(len(events)), reply_markup=keyboards.events_menu(events))
+def _parse_day(raw: str) -> date:
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        return now().date()
 
 
 def _event_card(event) -> str:
@@ -47,16 +53,27 @@ def _event_card(event) -> str:
 @router.message(F.text == keyboards.BTN_FIX)
 async def cmd_fix(message: Message, state: FSMContext) -> None:
     await state.clear()
-    await _show_list(message)
+    text, markup = _day_list(now().date())
+    await message.answer(text, reply_markup=markup)
 
 
 @router.callback_query(F.data == "fix")
+@router.callback_query(F.data.startswith("fix:"))
 async def cb_fix(callback: CallbackQuery, state: FSMContext) -> None:
+    """Кнопка під зведенням — новий список за день цього зведення."""
     await state.clear()
-    events = db.recent_events(LIST_LIMIT)
-    await callback.message.answer(
-        _list_text(len(events)), reply_markup=keyboards.events_menu(events)
-    )
+    _, _, raw = callback.data.partition(":")
+    text, markup = _day_list(_parse_day(raw))
+    await callback.message.answer(text, reply_markup=markup)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("fixd:"))
+async def cb_fix_day(callback: CallbackQuery, state: FSMContext) -> None:
+    """Перемикання днів і повернення до списку — в тому ж повідомленні."""
+    await state.clear()
+    text, markup = _day_list(_parse_day(callback.data.split(":", 1)[1]))
+    await callback.message.edit_text(text, reply_markup=markup)
     await callback.answer()
 
 
@@ -69,7 +86,8 @@ async def show_event(callback: CallbackQuery, state: FSMContext) -> None:
         await callback.answer()
         return
     await callback.message.edit_text(
-        _event_card(event), reply_markup=keyboards.event_actions(event["id"])
+        _event_card(event),
+        reply_markup=keyboards.event_actions(event["id"], db.parse(event["ts"]).date()),
     )
     await callback.answer()
 
@@ -172,7 +190,7 @@ async def confirm_delete(callback: CallbackQuery) -> None:
 @router.callback_query(F.data == "undo")
 async def undo_last(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
-    event = db.last_event()
+    event = db.last_created_event()
     if event is None:
         await callback.answer("Записів немає", show_alert=True)
         return

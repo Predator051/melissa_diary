@@ -21,7 +21,7 @@ async def push_day(bot: Bot, day: date, *, actor_id: int, highlight_id: int | No
             continue
         try:
             await bot.send_message(
-                user["chat_id"], text, reply_markup=keyboards.summary_menu()
+                user["chat_id"], text, reply_markup=keyboards.summary_menu(day)
             )
         except Exception:  # noqa: BLE001 - хтось міг заблокувати бота
             log.exception("Не вдалось надіслати зведення користувачу %s", user["user_id"])

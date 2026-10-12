@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import date, timedelta
 
 from aiogram.types import (
     InlineKeyboardButton,
@@ -62,35 +63,43 @@ def time_menu() -> InlineKeyboardMarkup:
     ])
 
 
-def summary_menu() -> InlineKeyboardMarkup:
+def summary_menu(day: date) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         _row(
-            InlineKeyboardButton(text="✏️ Виправити", callback_data="fix"),
+            InlineKeyboardButton(text="✏️ Виправити", callback_data=f"fix:{day.isoformat()}"),
             InlineKeyboardButton(text="↩️ Скасувати останній", callback_data="undo"),
         ),
     ])
 
 
-def events_menu(events: list[sqlite3.Row]) -> InlineKeyboardMarkup:
+def events_menu(events: list[sqlite3.Row], day: date, today: date) -> InlineKeyboardMarkup:
+    """Усі записи за день + перемикання на сусідні дні."""
     rows = [
         _row(InlineKeyboardButton(
-            text=f"{db.parse(e['ts']).strftime('%d.%m %H:%M')}  {models.short(e['kind'])}",
+            text=f"{db.parse(e['ts']).strftime('%H:%M')}  {models.short(e['kind'])}",
             callback_data=f"ev:{e['id']}",
         ))
         for e in events
     ]
+    prev_day, next_day = day - timedelta(days=1), day + timedelta(days=1)
+    nav = [InlineKeyboardButton(text=f"⬅️ {prev_day.strftime('%d.%m')}",
+                                callback_data=f"fixd:{prev_day.isoformat()}")]
+    if next_day <= today:
+        nav.append(InlineKeyboardButton(text=f"{next_day.strftime('%d.%m')} ➡️",
+                                        callback_data=f"fixd:{next_day.isoformat()}"))
+    rows.append(nav)
     rows.append(_row(InlineKeyboardButton(text="✖️ Закрити", callback_data="close")))
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def event_actions(event_id: int) -> InlineKeyboardMarkup:
+def event_actions(event_id: int, day: date) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         _row(
             InlineKeyboardButton(text="🕐 Змінити час", callback_data=f"evt:{event_id}"),
             InlineKeyboardButton(text="🔄 Змінити тип", callback_data=f"evk:{event_id}"),
         ),
         _row(InlineKeyboardButton(text="🗑 Видалити", callback_data=f"evd:{event_id}")),
-        _row(InlineKeyboardButton(text="⬅️ До списку", callback_data="fix")),
+        _row(InlineKeyboardButton(text="⬅️ До списку", callback_data=f"fixd:{day.isoformat()}")),
     ])
 
 

@@ -36,7 +36,8 @@ async def cmd_start(message: Message, state: FSMContext, user_name: str) -> None
     await message.answer(
         f"Привіт, {user_name}! 👋\n\n{HELP}", reply_markup=keyboards.main_menu()
     )
-    await message.answer(format_day(now().date()), reply_markup=keyboards.summary_menu())
+    today = now().date()
+    await message.answer(format_day(today), reply_markup=keyboards.summary_menu(today))
 
 
 @router.message(Command("help"))
@@ -49,7 +50,8 @@ async def cmd_help(message: Message, state: FSMContext) -> None:
 @router.message(F.text == keyboards.BTN_TODAY)
 async def cmd_today(message: Message, state: FSMContext) -> None:
     await state.clear()
-    await message.answer(format_day(now().date()), reply_markup=keyboards.summary_menu())
+    today = now().date()
+    await message.answer(format_day(today), reply_markup=keyboards.summary_menu(today))
 
 
 @router.message(Command("yesterday"))

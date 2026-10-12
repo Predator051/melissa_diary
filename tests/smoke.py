@@ -104,9 +104,28 @@ async def main() -> None:
         for item in SENT:
             print(item)
 
-    # виправлення часу останнього запису
     from bot import db
-    last = db.last_event()
+    from bot.services.timeparse import now as kyiv_now
+
+    # «Скасувати останній» бере останній внесений запис, а не найпізніший у графіку
+    db.add_event(kyiv_now().replace(hour=0, minute=5), "feed_left", 100, "Мама")
+    SENT.clear()
+    await dp.feed_update(bot, press("undo"))
+    print("\n=== скасувати останній (внесено 00:05 після 11:20) ===")
+    for item in SENT:
+        print(item)
+    assert "00:05" in SENT[-1], "undo має пропонувати останній внесений запис"
+
+    # список для виправлення — всі записи за день + навігація по днях
+    SENT.clear()
+    await dp.feed_update(bot, press(f"fixd:{kyiv_now().date().isoformat()}"))
+    print("\n=== список за день ===")
+    for item in SENT:
+        print(item)
+    assert "записів: 5" in SENT[-1], "у списку мають бути всі записи дня"
+
+    # виправлення часу останнього запису
+    last = db.last_created_event()
     for label, update in [
         ("картка запису", press(f"ev:{last['id']}")),
         ("змінити час", press(f"evt:{last['id']}")),
@@ -121,7 +140,7 @@ async def main() -> None:
             print(item)
 
     print("\n=== стан бази ===")
-    for row in db.recent_events():
+    for row in db.conn().execute("SELECT * FROM events ORDER BY ts"):
         print(dict(row))
     await bot.session.close()
 

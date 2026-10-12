@@ -126,14 +126,9 @@ def event_after(dt: datetime, after_id: int | None = None) -> Optional[sqlite3.R
     ).fetchone()
 
 
-def last_event() -> Optional[sqlite3.Row]:
-    return conn().execute("SELECT * FROM events ORDER BY ts DESC, id DESC LIMIT 1").fetchone()
-
-
-def recent_events(limit: int = 12) -> list[sqlite3.Row]:
-    return conn().execute(
-        "SELECT * FROM events ORDER BY ts DESC, id DESC LIMIT ?", (limit,)
-    ).fetchall()
+def last_created_event() -> Optional[sqlite3.Row]:
+    """Запис, який внесли останнім (а не найпізніший за часом події)."""
+    return conn().execute("SELECT * FROM events ORDER BY id DESC LIMIT 1").fetchone()
 
 
 # ---------- користувачі ----------
