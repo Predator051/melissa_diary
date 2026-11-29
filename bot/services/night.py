@@ -46,15 +46,23 @@ def _dreaming(event: sqlite3.Row | None) -> bool:
 
 
 def _chain_start(event: sqlite3.Row | None) -> sqlite3.Row | None:
-    """Подія «Заснула», з якої почався поточний сон (крізь нічні годування)."""
+    """Подія «Заснула», з якої почався поточний сон.
+
+    Йдемо назад крізь годування й повторні «Заснула» аж до «Встала»: якщо між
+    ними не було підйому, дитина не прокидалась, і сон почався з найпершого
+    «Заснула» (напр. 19:30 заснула → 20:42 годування → 21:10 знову заснула).
+    """
+    if event is None or event["kind"] not in (models.SLEEP, *FEEDS):
+        return None
     cursor = event
-    steps = 0
-    while cursor is not None and cursor["kind"] in FEEDS and steps < MAX_STEPS:
+    first_sleep = None
+    for _ in range(MAX_STEPS):
+        if cursor is None or cursor["kind"] == models.WAKE:
+            break
+        if cursor["kind"] == models.SLEEP:
+            first_sleep = cursor
         cursor = db.event_before(db.parse(cursor["ts"]), cursor["id"])
-        steps += 1
-    if cursor is not None and cursor["kind"] == models.SLEEP:
-        return cursor
-    return None
+    return first_sleep
 
 
 def _start_event(day: date) -> sqlite3.Row | None:
@@ -64,9 +72,12 @@ def _start_event(day: date) -> sqlite3.Row | None:
     start = _chain_start(anchor) if anchor is not None else None
 
     if start is not None and midnight > now():
-        # ніч ще не дійшла до півночі: вечірнім вкладанням вважаємо сон після 20:00
+        # Ніч ще не дійшла до півночі. Якщо після 20:00 дитина досі спить
+        # (між сном і зараз лише годування, без «Встала») — це вже ніч, і вона
+        # почалась із того «Заснула», навіть якщо воно було до 20:00.
+        # До 20:00 це ще може бути денний сон.
         evening = datetime.combine(day - timedelta(days=1), EVENING_START)
-        if db.parse(start["ts"]) < evening:
+        if now() < evening:
             start = None
 
     if start is None:

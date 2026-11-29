@@ -14,7 +14,8 @@ os.environ["BOT_TOKEN"] = "42:TEST"
 from bot import db  # noqa: E402
 from bot.services import night as night_service, report  # noqa: E402
 
-FAKE_NOW = datetime(2026, 9, 1, 12, 0)
+DEFAULT_NOW = datetime(2026, 9, 1, 12, 0)
+FAKE_NOW = DEFAULT_NOW
 
 
 def _now() -> datetime:
@@ -48,8 +49,10 @@ CASES = []
 
 
 def case(name: str, events, *, night: str, day_sleep: str, day: date = D1,
-         wakings: int = 0, night_feeds: int = 0, day_naps: int | None = None):
-    CASES.append((name, events, night, day_sleep, day, wakings, night_feeds, day_naps))
+         wakings: int = 0, night_feeds: int = 0, day_naps: int | None = None,
+         at: datetime | None = None):
+    CASES.append((name, events, night, day_sleep, day, wakings, night_feeds, day_naps,
+                  at or DEFAULT_NOW))
 
 
 case(
@@ -107,8 +110,46 @@ case(
     night="10:00", day_sleep="1:30", day_naps=1,
 )
 
+EVENING_FEEDS = [(ev(D0, 19, 30), "sleep"), (ev(D0, 21, 0), "feed_left"),
+                 (ev(D0, 23, 0), "feed_right"), (ev(D1, 2, 0), "feed_left"),
+                 (ev(D1, 7, 0), "wake")]
+case(
+    "заснула о 19:30, далі лише годування — ніч із 19:30",
+    EVENING_FEEDS,
+    night="11:30", day_sleep="0:00", night_feeds=1,
+)
+case(
+    "заснула о 19:30, далі лише годування — о 22:00 це вже ніч, а не денний сон",
+    [(ev(D0, 19, 30), "sleep"), (ev(D0, 21, 0), "feed_left")],
+    night="2:30", day_sleep="0:00", day=D0, day_naps=0, at=ev(D0, 22, 0),
+)
+case(
+    "заснула о 19:30, зараз 19:45 — поки що денний сон",
+    [(ev(D0, 19, 30), "sleep")],
+    night="0:00", day_sleep="0:15", day=D0, day_naps=1, at=ev(D0, 19, 45),
+)
+REFEED = [(ev(D0, 19, 30), "sleep"), (ev(D0, 20, 42), "feed_left"),
+          (ev(D0, 21, 10), "sleep")]
+case(
+    "заснула 19:30 → годування 20:42 → знову «Заснула» без «Встала» — ніч із 19:30",
+    REFEED + [(ev(D1, 7, 0), "wake")],
+    night="11:30", day_sleep="0:00",
+)
+case(
+    "те саме о 22:00 — уже ніч із 19:30, денного сну немає",
+    REFEED,
+    night="2:30", day_sleep="0:00", day=D0, day_naps=0, at=ev(D0, 22, 0),
+)
+case(
+    "те саме, але з «Встала» між ними — ніч із 21:10, а 19:30–20:40 денний сон",
+    [(ev(D0, 19, 30), "sleep"), (ev(D0, 20, 40), "wake"), (ev(D0, 20, 42), "feed_left"),
+     (ev(D0, 21, 10), "sleep"), (ev(D1, 7, 0), "wake")],
+    night="9:50", day_sleep="1:10", day=D0, day_naps=1,
+)
+
 failed = 0
-for name, events, want_night, want_day, day, want_wakings, want_feeds, want_naps in CASES:
+for name, events, want_night, want_day, day, want_wakings, want_feeds, want_naps, at in CASES:
+    FAKE_NOW = at
     setup(events)
     t = report.totals(day)
     n = t["night"] if day == D1 else night_service.night_for_morning(D1)
